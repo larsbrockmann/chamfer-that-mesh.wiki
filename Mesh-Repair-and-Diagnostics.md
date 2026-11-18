@@ -61,7 +61,7 @@ Complex CSG imports often contain tiny stray triangle shards invisible in solid 
 
 ### Preview Loose Parts (`👁` button, `#preview-parts-btn`)
 The split button beside `🧹 Clean Parts` runs a non-destructive connectivity analysis (`findLooseParts`) before deleting anything:
-- Highlights all removable loose fragments directly in the viewport with **glowing crimson fill, white wireframe outlines, and bright yellow bounding boxes**.
+- Highlights all removable loose fragments directly in the viewport with **glowing crimson fill (`renderOrder: 7`), white wireframe outlines (`renderOrder: 8`), and bright yellow bounding boxes (`renderOrder: 9`)** rendered cleanly above base mesh lines with `depthWrite: false`.
 - If no loose debris exists, immediately shows: `✓ No loose or unconnected parts detected (1 solid body)`.
 
 ### Clean Parts (`🧹 Clean Parts`, `#clean-parts-btn`)
@@ -77,6 +77,16 @@ Every destructive geometry modification—chamfers, fillets, hybrid bevels, Mesh
 
 | Action | Shortcut | Behavior |
 |---|---|---|
-| **Undo** | `Ctrl+Z` / `Cmd+Z` | Restores previous geometry buffer, re-runs edge detection, and restores Edge Highlight. |
-| **Redo** | `Ctrl+Y` / `Ctrl+Shift+Z` | Re-applies the undone geometry modification. |
+| **Undo** | `Ctrl+Z` / `Cmd+Z` | Restores previous geometry buffer, rebuilds `Mesh` base lines, restores Overlays (`O`), and re-runs edge detection. |
+| **Redo** | `Ctrl+Y` / `Ctrl+Shift+Z` | Re-applies the undone geometry modification, rebuilds `Mesh` base lines, and re-runs edge detection. |
 | **Reset to Original** | `↺ Reset to Original` | Restores the exact initially imported geometry in one click (also pushed to Undo history so Reset itself can be undone). |
+
+---
+
+## 5. Automated 36-Model Validation Suite (`npm test`)
+
+The repository includes an end-to-end headless Node verification harness (`tests/validate_test_library.mjs`) executed via **`npm test`**:
+
+- Loads all **36** built-in and test-library STL/3MF meshes (including `get3MFUnitScale` unit parsing).
+- Runs `autoDetectAngleThreshold`, `detectEdges`, and `applyChamferAsync` (`width = 0.25 mm`, `segments = 1`, `profile = chamfer`).
+- Verifies every output mesh with `analyzeMesh` and post-chamfer `detectEdges` (`36/36 models passed`: `isWatertight === true`, `openEdges === 0`, `nonManifoldEdges === 0`, `issueCount === 0`, plus non-zero post-chamfer sharp edges and surfaces).

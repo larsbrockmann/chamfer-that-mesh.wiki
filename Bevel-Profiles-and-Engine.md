@@ -62,8 +62,8 @@ Toggle **Preview** on before committing any boolean operation to inspect exact c
 
 ![Chamfer Preview Ribbon Closeup](https://raw.githubusercontent.com/wiki/larsbrockmann/chamfer-that-mesh/images/chamfer-preview-ribbon.png)
 
-- **Translucent Emerald Overlay:** Generates semi-transparent green cutter ribbons (`buildVertexChamferFrames`) along every currently selected edge or loop.
-- **Instant Interactive Feedback:** Adjusting **Width**, switching profiles (**Chamfer** / **Fillet** / **Hybrid**), changing **Segments**, or toggling individual edges/faces updates the ribbon live without touching mesh triangles or Undo history.
+- **Translucent Emerald Overlay:** Generates semi-transparent green cutter ribbons (`buildVertexChamferFrames`) along every currently selected edge or loop, layered in the transparent pass (`renderOrder: 3/4`, `depthWrite: false`) cleanly above **`Mesh`** base wireframe/crease lines (`1–2`) and below sharp-edge highlights (`10`).
+- **Instant Interactive Feedback:** Adjusting **Width**, switching profiles (**Chamfer** / **Fillet** / **Hybrid**), changing **Segments**, or toggling individual edges/faces updates the ribbon live without touching mesh triangles or Undo history. Press **`O`** at any time to temporarily hide overlays alongside edges.
 
 ---
 
@@ -79,4 +79,4 @@ When you click **Apply Chamfer**, `applyChamferAsync` runs a guaranteed-manifold
    - Evaluates exact booleans (`Manifold.difference` for convex cuts, `Manifold.union` for concave fillets) in C++ WebAssembly, guaranteeing **watertight 2-manifold output** (`0` open edges, `0` non-manifold edges).
    - Runs `curManifold.simplify(1e-4)` and `curManifold.decompose()` to strip severed micro-slivers ($\le 1\%$ of total model volume).
    - If the input mesh is non-manifold and cannot initialize `Manifold`, the engine automatically falls back to **`three-bvh-csg`**.
-6. **Abort Support & Auto Clean-View:** Pressing **`Esc`** or clicking **⏹ Stop Operation** cancels cleanly via `AbortController` and rolls back safely. Upon completion, **Edge Highlight** switches off automatically for unobstructed visual inspection.
+6. **Post-Chamfer Re-Detection & Abort Support:** Pressing **`Esc`** or clicking **⏹ Stop Operation** cancels cleanly via `AbortController` and rolls back safely. Upon completion, `Preview` turns off, the **`Mesh`** base lines rebuild, and sharp edges re-detect across all newly beveled seams (keeping **Overlays** visible so you can verify or select new bevel edges right away; press **`O`** anytime to toggle overlays off and inspect the raw bevel faces with subtle mesh lines).

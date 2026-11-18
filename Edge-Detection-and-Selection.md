@@ -7,11 +7,12 @@
 ## 1. Sharp Edge Detection Pipeline
 
 1. **Vertex Welding & Topology Mapping:** Coincident vertices across unindexed triangle soups are welded via spatial hashing ($\epsilon = 10^{-6}\text{ mm}$) to build manifold half-edge adjacency.
-2. **Dihedral Angle Calculation:** For each interior edge shared by two triangles with unit normals $\mathbf{n}_1$ and $\mathbf{n}_2$:
+2. **Degenerate Triangle Filtering:** Zero-area or degenerate triangles (duplicate vertex indices or valid normal length squared $< 0.5$) are skipped before building edge adjacency (`detectEdges`, `autoDetectAngleThreshold`) and clustering surfaces (`buildSurfaces`), preventing microscopic CSG slivers from breaking sharp edge detection or face floods.
+3. **Dihedral Angle Calculation:** For each interior edge shared by two valid triangles with unit normals $\mathbf{n}_1$ and $\mathbf{n}_2$:
    $$\theta = \arccos(\mathbf{n}_1 \cdot \mathbf{n}_2)$$
-3. **Threshold Filtering:** Edges sharper than **Angle Threshold** ($\theta > \theta_{\text{threshold}}$) are extracted as feature edges.
-4. **Convexity Classification:** Compares adjacent face orientation to separate exterior convex ridges from interior concave corners.
-5. **Logical Surface Clustering (`buildSurfaces`):** Triangles separated by dihedral angles $\le \theta_{\text{threshold}}$ are grouped via breadth-first search into logical planar or smoothly curved surfaces, mapping every face to all bordering sharp edges.
+4. **Threshold Filtering with Floating-Point Margin:** Edges sharper than **Angle Threshold** ($\theta > \theta_{\text{threshold}} - 10^{-5}\text{ rad}$) are extracted as feature edges, ensuring post-chamfer bevel boundaries (such as exact $45^\circ$ bevel edges on a hex nut) reliably re-detect and highlight after beveling.
+5. **Convexity Classification:** Compares adjacent face orientation to separate exterior convex ridges from interior concave corners.
+6. **Logical Surface Clustering (`buildSurfaces`):** Triangles separated by dihedral angles $\le \theta_{\text{threshold}}$ are grouped via breadth-first search into logical planar or smoothly curved surfaces, mapping every face to all bordering sharp edges.
 
 ```
                   Exterior Ridge
@@ -40,34 +41,35 @@
 
 ### How Auto Angle Detection Works
 1. Click **`✨ Auto`** next to the angle readout (this also runs automatically whenever a file or sample model loads).
-2. `autoDetectAngleThreshold` inspects the dihedral angle distribution across all interior edges and locates the widest separation gap between smooth surface facets and sharp mechanical corners.
+2. `autoDetectAngleThreshold` inspects the dihedral angle distribution across all valid interior edges and locates the widest separation gap between smooth surface facets and sharp mechanical corners.
 3. The slider updates immediately, edges and logical surfaces regenerate cleanly, and a confirmation badge displays the selected angle.
 
 ---
 
-## 3. Selection Tools, Face Picking & Click Modes
+## 3. Selection Tools & Click Modes (`Smart` | `Single Edge`)
 
 ![Interactive Face Selection and Multi-State Highlighting](https://raw.githubusercontent.com/wiki/larsbrockmann/chamfer-that-mesh/images/360-rotation-and-selection.png)
 
-### One-Click Selection Buttons & Hotkeys
+### Quick Selection Buttons & Keyboard Shortcuts
 
-| Action | Hotkey | Description |
+| Action | Shortcut | Description |
 |---|---|---|
-| **Select All** | `A` / `Ctrl+A` | Marks all detected sharp edges as active for chamfering. |
+| **Select All** | `A` / `Ctrl+A` | Marks all detected sharp edges as active for chamfering (automatically shows Overlays). |
 | **Clear** | `C` | Deselects every edge (`0 / N`). |
-| **Invert** | `I` | Toggles selection state across all detected edges. |
-| **Horizontal** | `H` | Selects edges nearly parallel to the horizontal ground plane ($|\Delta y / L| \le 0.30$). |
-| **Vertical** | `V` | Selects vertical wall edges perpendicular to the ground plane ($|\Delta y / L| \ge 0.93$). |
-| **Top / Bottom** | `T` | Selects perimeter edges lying along the topmost and bottommost height bands. |
+| **Invert** | `I` | Toggles selection state across all detected edges (automatically shows Overlays). |
+| **Horizontal** | Sidebar button | Selects edges nearly parallel to the horizontal ground plane ($|\Delta y / L| \le 0.30$). |
+| **Vertical** | Sidebar button | Selects vertical wall edges perpendicular to the ground plane ($|\Delta y / L| \ge 0.93$). |
+| **Top / Bottom** | Sidebar button | Selects perimeter edges lying along the topmost and bottommost height bands. |
 
-### Viewport Click Modes (`Chain Loop` | `Single Edge` | `Face`)
+### Streamlined Viewport Click Modes (`Smart` | `Single Edge`, Toggle via `M`)
 
-- **Chain Loop (`L`, Default):** Clicking any edge follows tangent-continuous neighbors of matching convexity across the surface to toggle the entire continuous loop or contour at once.
-- **Single Edge (`S`):** Toggles only the individual edge segment under the pointer.
-- **Face (`F`):** Hover and click any logical surface patch (planar hexagon face, inner cylindrical bore, stepped ledge, etc.) to toggle **all** sharp edges bordering that face in a single click:
-  - If **every** adjacent edge on the face is currently selected, clicking deselects all of them.
-  - If **none** or **some** adjacent edges are selected, clicking selects all adjacent edges on that face.
-- **Hybrid Face Picking & Back-Face Occlusion Filtering:** Even while in **Chain Loop (`L`)** or **Single Edge (`S`)** mode, moving the cursor into the interior of a front-facing surface away from sharp edges automatically targets that face (`maxFrontDist` raycast filtering blocks hidden back-side edges from stealing focus).
+Press **`M`** or click the segmented control in **Edge Detection & Selection** to switch between two intuitive picking modes:
+
+- **Smart *(Default)*:** Combines continuous edge-loop and face-patch picking seamlessly based on what you point at:
+  - **Point at an edge:** Follows tangent-continuous neighbors of matching convexity (`chainId`) to hover and toggle the entire loop or contour at once (`Loop (N segments)`).
+  - **Point inside a face:** Targets the logical surface patch (`buildSurfaces`) and toggles **all** sharp edges bordering that face at once — if all adjacent edges are already selected, clicking deselects them; if none or some are selected, clicking selects them all.
+  - **Front-Depth Occlusion Filtering:** `maxFrontDist` raycast filtering ensures hidden back-side edges never steal hover or click focus from front-facing geometry.
+- **Single Edge *(Precision Mode)*:** Toggles only the individual edge segment directly under the cursor; face picking is disabled so tight adjacent edges can be edited one segment at a time.
 
 | Hover Selected Face (Click to Deselect `−`) | Hover Unselected Face (Click to Select `+`) |
 |:---:|:---:|
@@ -76,9 +78,9 @@
 
 ---
 
-## 4. 4-State Semantic Palette & Post-Click Confirmation
+## 4. 4-State Semantic Palette & Overlay Layering
 
-Edges (`LineSegments2`), translucent face overlays, and the floating top badge follow a unified 4-state semantic color scheme against the neutral machined-aluminum mesh (`#8c96a8`):
+Edges (`LineSegments2`, `renderOrder: 10`), translucent face overlays (`renderOrder: 5`), and the floating top pill badge follow a unified 4-state semantic color scheme rendered in Three.js's transparent pass strictly above the subtle `Mesh` base wireframe (`1`) and crease lines (`2`) against the machined-aluminum surface (`#8f99ac`):
 
 | State | Color | Meaning & Behavior |
 |---|---|---|
@@ -87,5 +89,6 @@ Edges (`LineSegments2`), translucent face overlays, and the floating top badge f
 | **Unselected** | **Dark Muted Graphite** (`#333b4d`) | Inactive edges currently excluded from chamfering. |
 | **Hover (Select `+`)** | **Bright Emerald-Mint Green** (`#1ff08f`) | Hovering unselected or partially selected edges/faces (`Click to select (+)`). Signals what will be added on click. |
 
-### Immediate Post-Click Confirmation
-Immediately after clicking an edge or face, the active hover overlay clears (`postClickOrigin` suppresses hover preview until the pointer moves at least `4 px`). This reveals the true resulting **Dark Muted Graphite** (deselected) or **Electric Cyan** (selected) color right at the moment of click instead of flashing the opposite hover tint underneath a stationary cursor.
+### Immediate Post-Click Confirmation & Overlay Toggle (`O`)
+- Immediately after clicking an edge or face, the active hover overlay clears (`postClickOrigin` suppresses hover preview until the pointer moves at least `4 px`), revealing the true resulting **Dark Muted Graphite** (deselected) or **Electric Cyan** (selected) color under a stationary cursor.
+- Press **`O`** at any time to toggle all interactive overlays (**Selected/Unselected Edges**, **Face Hover**, and **Chamfer Preview**) on or off while keeping the underlying **`Mesh`** base wireframe and crease lines visible.
