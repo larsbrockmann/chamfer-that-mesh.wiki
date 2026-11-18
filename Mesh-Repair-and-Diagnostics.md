@@ -1,55 +1,53 @@
 # Mesh Repair & Diagnostics
 
-Raw polygon meshes exported from CAD packages or 3D scanners frequently contain zero-area facets, unstitched seams, and disconnected debris that interfere with CSG booleans and 3D printing slicers. **Chamfer That Mesh** includes an integrated diagnostic and repair suite.
+Raw STL/3MF meshes exported from 3D scans, game rips, or boolean CAD operations frequently arrive with open boundaries, unstitched seams, non-manifold edges, or stray floating shells that cause slicers and CSG engines to fail. **Chamfer That Mesh** bundles real-time topology diagnostics alongside a dual **C++ WebAssembly + JavaScript** repair pipeline.
 
 ---
 
-## 1. Mesh Health Diagnostics
+## 1. Live Mesh Health Diagnostics
 
-The studio continuously monitors geometry buffers and surfaces health metrics in the status panel:
+Every model load, bevel, repair, or rotation triggers `analyzeMesh(geometry)`, surfacing diagnostics in both the **Health Banner** (`#mesh-health-banner`) and the bottom **Info** card:
 
 ```
 ┌───────────────────────────────────────────────────────────┐
-│ Dimensions: 20.0 × 20.0 × 20.0 mm                         │
-│ Triangles: 12      Vertices: 36      Edges: 18            │
-│ Mesh Health: Watertight (0 holes, 0 degenerate)           │
+│ Dimensions:  85.0 × 70.0 × 6.8 mm                         │
+│ Triangles:   11,976   Vertices: 5,982   Edges: 5,231      │
+│ Mesh Health: Watertight ✓                                 │
 └───────────────────────────────────────────────────────────┘
 ```
 
-### Monitored Conditions
-- **Watertight Manifoldness:** Every interior edge of a solid 3D body must be shared by exactly two triangles with opposite winding directions.
-- **Hole Loops / Open Seams:** Edges connected to only a single triangle indicate an open surface hole that prevents volumetric slicing in slicers like PrusaSlicer, Bambu Studio, or Cura.
-- **Degenerate Triangles:** Triangles with zero area or collinear vertices that produce zero-length normal vectors and divide-by-zero errors in CSG intersection trees.
-- **Disconnected Components:** Isolated vertex clusters not topologically attached to the main solid body.
+### Monitored Topological Conditions
+- **Watertight Manifoldness (`✓ Watertight manifold mesh (0 issues)`):** Every edge is shared by exactly two consistently wound triangles with no open seams or detached components.
+- **Open Edges & Hole Loops:** Single-owner boundary edges stitched into traced closed loops (`holeLoops`) that would prevent slicers (PrusaSlicer, OrcaSlicer, Bambu Studio, Cura) from recognizing solid volume.
+- **Non-Manifold Edges:** Edges shared by 3 or more triangles (T-junctions, internal fins, or pinch vertices).
+- **Degenerate Triangles & Disconnected Parts:** Zero-area facets and isolated floating components (`findLooseParts`).
 
 ---
 
-## 2. Automated & Manual MeshFixer
-
-The studio provides both automated and on-demand repair tools:
-
-### Auto-Fix Holes & Issues Checkbox
-- When enabled in the sidebar, a sanitization pass runs immediately following every CSG chamfer operation.
-- It detects and seals any micro-holes created at complex multi-edge corner miters, keeping the model slicer-ready without manual intervention.
-
-### Remove Unconnected Parts *(Experimental)*
-- Detects and removes detached floating shards during repair and chamfering.
-- **Experimental Notice:** Disabled by default. It can strip thin interior shells or sub-assemblies on multi-body models. Keep off for multi-part designs.
-
-### Run MeshFixer Button (`#btn-mesh-fixer`)
-For models imported with pre-existing defects, click **Run MeshFixer** to execute a comprehensive repair sequence:
-1. **Weld Duplicate Vertices:** Merges coincident vertices within a distance threshold ($\epsilon = 10^{-5}\text{ mm}$), reconstructing unified manifold edge topology.
-2. **Cull Degenerates:** Removes zero-area faces and flips inverted normals to align with adjacent surfaces.
-3. **Loop Sealing:** Identifies closed 1-manifold boundary loops and triangulates them to close open holes.
+## 2. Dual-Engine MeshFixer & Safeguards
 
 > [!NOTE]
-> **Heuristic Operations:** MeshFixer and Clean Loose Parts are automated heuristic algorithms. While effective at sealing holes and salvaging broken meshes, they can modify polygon count and topology. All repairs are tracked in memory and fully reversible via **Undo (`Ctrl+Z`)**.
+> **Pre-Flight vs. Post-Chamfer Roles:** Because the primary **Manifold-3D WebAssembly** engine produces guaranteed 2-manifold watertight geometry (`0` open edges, `0` non-manifold edges), post-chamfer **Auto-Fix** is skipped whenever `postStats.isWatertight` is already `true`. **MeshFixer** remains essential at **import time** for repairing defective STL/3MF models so Manifold can process them cleanly.
+
+### Watertight Passthrough Guard
+Clicking **`🔧 Run MeshFixer`** (`#mesh-fixer-btn`) on an already watertight mesh triggers an upfront check (`analyzeMesh`): if `openEdges === 0`, `nonManifoldEdges === 0`, and no loose parts need removal, MeshFixer immediately displays **`✓ Mesh is already 100% watertight — no repair needed`** and leaves the mesh completely untouched—avoiding any destructive pruning on valid CSG micro-slivers.
+
+### Automated & Manual Controls
+- **Auto-Fix Holes & Issues (`Off` by default):** Automatically runs `fixMeshAsync` after a bevel operation **only if** `!postStats.isWatertight` (for example, when falling back to `three-bvh-csg` on a non-manifold base mesh).
+- **Remove Unconnected Parts *(Experimental, `Off` by default)*:** Strips detached small islands during beveling and repair. Keep off on multi-body assemblies with thin inner shells.
+- **`🔧 Run MeshFixer` (`#mesh-fixer-btn`):** Executes the full repair sequence on non-watertight meshes (abortable via **`Esc`** and undoable with **`Ctrl+Z`**):
+
+1. **Stage 1 — C++ PMP WebAssembly Core (`meshfix-wasm`):** Compiles Polygon Mesh Processing (PMP) routines in WASM for high-speed vertex welding, degenerate removal, non-manifold edge splitting, hole filling, and consistent normal orientation.
+2. **Stage 2 — JS Topological Stitcher Fallback:** If WASM produces unexpected volume expansion (`verifyMeshFixWithBoolDiff`) or is unavailable, falls back to spatial vertex welding ($\epsilon = 10^{-4}\text{ mm}$), non-manifold fin pruning, T-junction snapping, ear-clipping hole triangulation, and winding unification.
+3. **Stage 3 — CSG Boolean-Difference Verification & Anti-Regression Rollback:**
+   - Computes `Fixed \ Original` via `verifyMeshFixWithBoolDiff` (`three-bvh-csg`) to detect and reject unwanted floating sheets or bridges spanning across extrusions (for example, between cylindrical bosses).
+   - Rejects any repair candidate that increases `issueCount`, introduces new open edges, or breaks watertightness.
 
 ---
 
-## 3. Non-Destructive Clean Loose Parts & 3D Preview
+## 3. Non-Destructive Loose Parts Cleanup & 3D Preview
 
-Many 3D models contain floating stray polygons or support fragments left behind by CAD booleans.
+Complex CSG imports often contain tiny stray triangle shards invisible in solid shading:
 
 ```
        ┌────────────────────────┐
@@ -61,31 +59,24 @@ Many 3D models contain floating stray polygons or support fragments left behind 
                                        └─────┘     [Preserved]
 ```
 
-### Preview Loose Parts (`#preview-parts-btn`)
-Before running any cleanup:
-- Click **`👁 Preview Loose`** to run a non-destructive component connectivity analysis.
-- If loose shards or floating islands exist, they are highlighted in the 3D viewport with **glowing crimson fill, white wireframe edges, and a bright yellow bounding box**, accompanied by a toast count.
-- If the mesh is already a unified solid body, a toast immediately confirms: `✓ No loose or unconnected parts detected (1 solid body)`.
+### Preview Loose Parts (`👁` button, `#preview-parts-btn`)
+The split button beside `🧹 Clean Parts` runs a non-destructive connectivity analysis (`findLooseParts`) before deleting anything:
+- Highlights all removable loose fragments directly in the viewport with **glowing crimson fill, white wireframe outlines, and bright yellow bounding boxes**.
+- If no loose debris exists, immediately shows: `✓ No loose or unconnected parts detected (1 solid body)`.
 
-### Clean Loose Parts (`#clean-parts-btn`)
-Clicking **Clean Loose Parts** executes the conservative cleanup pass:
-- **Graph Traversal:** The mesh is decomposed into connected geometric components via vertex adjacency.
-- **Safety Filters:** A component is removed **only** if it meets both strict criteria:
-  1. Its surface area is less than **$5\%$** of total mesh surface area.
-  2. Its bounding box dimension is less than **$50\%$** of the overall model size.
-- **Protection for Multi-Part Meshes:** Valid multi-body assemblies, hollowed inner cavities, and dual-shell designs are preserved intact. All operations are undoable with `Ctrl+Z`.
+### Clean Parts (`🧹 Clean Parts`, `#clean-parts-btn`)
+1. Decomposes the mesh into vertex-connected components.
+2. Removes a component **only** when its surface area is **$ < 5\%$** of total mesh area and its bounding diagonal is **$ < 50\%$** of overall model size (protecting intentional multi-part assemblies and hollow internal chambers).
+3. Fully tracked in the **Undo / Redo** stack.
 
 ---
 
-## 4. Undo / Redo & State History
+## 4. 20-Level Undo / Redo & Original Reset
 
-All operations—including edge chamfers, fillets, MeshFixer repairs, loose part culling, and 90° axial rotations—are tracked in an in-memory history stack:
+Every destructive geometry modification—chamfers, fillets, hybrid bevels, MeshFixer repairs, Clean Parts runs, and 90° axial rotations—is stored on a **20-level** history stack:
 
-| Action | Shortcut | Description |
+| Action | Shortcut | Behavior |
 |---|---|---|
-| **Undo** | `Ctrl+Z` / `Cmd+Z` | Rolls back the geometry buffer to the previous state (up to 20 levels). |
-| **Redo** | `Ctrl+Y` / `Ctrl+Shift+Z` | Re-applies the most recently undone operation. |
-| **Reset to Original** | `↺ Reset` Button | Instantly discards all modifications and restores the virgin imported geometry. |
-
-> [!NOTE]
-> History buffers store full vertex attribute arrays in browser memory. Even if an experimental large bevel produces an undesirable shape, you can instantly revert to the prior state with a single `Ctrl+Z`.
+| **Undo** | `Ctrl+Z` / `Cmd+Z` | Restores previous geometry buffer, re-runs edge detection, and restores Edge Highlight. |
+| **Redo** | `Ctrl+Y` / `Ctrl+Shift+Z` | Re-applies the undone geometry modification. |
+| **Reset to Original** | `↺ Reset to Original` | Restores the exact initially imported geometry in one click (also pushed to Undo history so Reset itself can be undone). |

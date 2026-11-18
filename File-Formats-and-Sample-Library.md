@@ -1,12 +1,10 @@
 # File Formats & Sample Library
 
-**Chamfer That Mesh** is designed for direct interoperability with 3D printers, CNC mills, and CAD packages. This guide covers supported file formats, unit scale fidelity, and the built-in library of sample models.
+**Chamfer That Mesh** is built for direct interoperability with 3D printing slicers, CNC workflows, and CAD suites. This guide explains supported mesh formats, unit-scale conversion, drag-and-drop import, and the 4 built-in sample models.
 
 ---
 
-## 1. Supported File Formats & 1:1 Scale Fidelity
-
-The studio handles the two standard exchange formats used in additive manufacturing:
+## 1. Supported File Formats & 1:1 Millimeter Fidelity
 
 ```
                ┌───────────────────────────────┐
@@ -18,31 +16,31 @@ The studio handles the two standard exchange formats used in additive manufactur
                  Binary/ASCII STL    OPC 3MF Archive
 ```
 
-### STL (.stl — Stereolithography)
-- **Import:** Supports both binary and ASCII STL files. Automatically detects byte headers and parses triangle facet buffers.
-- **Export:** Generates standard binary little-endian STL files compatible with all slicing engines (PrusaSlicer, Bambu Studio, OrcaSlicer, Cura, Simplify3D) and CAD software (Fusion 360, FreeCAD, Blender, SolidWorks).
-- **Scale:** All coordinates are maintained at exact **1:1 millimeter ($1\text{ unit} = 1\text{ mm}$)** scale without unit inflation or re-scaling artifacts.
+### STL (`.stl` — Stereolithography)
+- **Import:** Drag-and-drop onto the viewport or click **Import Model (STL / 3MF)** to load binary or ASCII `.stl` files. Geometry is centered at the origin `(0, 0, 0)` while preserving exact **1:1 millimeter** coordinates.
+- **Export:** Writes clean standard binary little-endian `.stl` (`beveled_model.stl`) compatible with PrusaSlicer, Bambu Studio, OrcaSlicer, Cura, Fusion 360, FreeCAD, and Blender.
 
-### 3MF (.3mf — 3D Manufacturing Format)
-- **Import:** Parses the OPC ZIP container and reads the `/3D/3dmodel.model` XML payload using `fflate` and Three.js `ThreeMFLoader`.
-- **Export:** Packages a fully compliant XML payload with standard namespaces, unit attributes (`unit="millimeter"`), and object definitions compressed into a compliant `.3mf` ZIP archive.
-- **Advantages:** Smaller file sizes than STL, lossless unit scaling definitions, and direct drag-and-drop compatibility with modern dual-extrusion and high-speed multi-material slicers.
+### 3MF (`.3mf` — 3D Manufacturing Format)
+- **Import & Unit Normalization:** Unpacks the OPC ZIP archive lazily via `ThreeMFLoader` and `fflate`, merges multi-mesh hierarchies with their world transforms baked in, and inspects `<model unit="...">` (`get3MFUnitScale`) to automatically convert `micron`, `millimeter`, `centimeter`, `inch`, `foot`, or `meter` units into exact millimeters.
+- **Export:** Packages a compliant OPC `.3mf` archive (`beveled_model.3mf`) containing `/3D/3dmodel.model` with explicit `unit="millimeter"` metadata.
 
 ---
 
-## 2. Built-in Demo Shapes
+## 2. Built-in Sample Models (4 Demo Shapes)
 
-The sample library accessible from the sidebar dropdown provides 3 curated geometric models to explore features without needing to import external files:
+Select any sample model from the sidebar dropdown to explore edge detection, face selection, and bevel profiles immediately (with **Hex Nut** loaded automatically on startup):
 
-![Hex Nut Topology and Wireframe](https://raw.githubusercontent.com/wiki/larsbrockmann/chamfer-that-mesh/images/hex-nut-wireframe.png)
+| Sample Model | Dimensions (`X × Y × Z`) | Triangles / Vertices | Detected Convex Edges (`30°`) | Highlighted Capabilities |
+|---|---|---|---|---|
+| **Pyramid (Stepped)** (`stepped_pyramid.stl`) | `30.0 × 18.0 × 30.0 mm` | `172` tris / `516` raw verts | `68` edges | Concentric stepped ledges, horizontal tier loops (`H`), and clean 3-way corner miters. |
+| **Hex Nut** *(Default)* (`hex_nut.stl`) | `30.0 × 10.0 × 26.0 mm` | `216` tris / `648` raw verts | `114` edges | Outer hexagonal polygon perimeter, inner through-bore cylinder, and 9 logical face clusters (`Face` selection mode). |
+| **Tooth Gear** (`spur_gear.stl`) | `29.8 × 8.0 × 29.8 mm` | `384` tris / `1,152` raw verts | `216` edges | 12 involute gear teeth + shaft bore testing continuous perimeter chains, tight tooth roots, and hybrid bevels. |
+| **Metabo Base (Complex 3MF)** (`metabo_base.3mf`) | `85.0 × 70.0 × 6.8 mm` | `4,360` tris / `13,080` raw verts | `1,710` edges | Real-world 3MF mechanical bracket with counterbored mounting holes, smooth curved perimeter arcs, and isolated rear cylindrical bosses. |
 
-| Model | Vertices / Triangles | Geometry & Testing Highlights |
-|---|---|---|
-| **Pyramid (Stepped)** | $48\text{ v} / 92\text{ f}$ | A 3-tier concentric architectural pyramid. Tests multi-level parallel horizontal loop selection and corner miter cuts. |
-| **Hex Nut** | $96\text{ v} / 188\text{ f}$ | Standard M10 hex nut with 6 outer hexagonal flats and a through-bore hole. Tests compound planar/cylindrical edge looping. |
-| **Tooth Gear** | $2'724\text{ v} / 908\text{ f}$ | Precision 12-tooth spur gear with central shaft bore and intricate tooth root/crest geometry. |
-
-![Tooth Gear Watertight Chamfer](https://raw.githubusercontent.com/wiki/larsbrockmann/chamfer-that-mesh/images/spur-gear-chamfered.png)
+| Hex Nut Wireframe & Sharp Edges | Chamfered 12-Tooth Spur Gear | Watertight Metabo Base (Complex 3MF) |
+|:---:|:---:|:---:|
+| ![Hex Nut Wireframe Topology](https://raw.githubusercontent.com/wiki/larsbrockmann/chamfer-that-mesh/images/hex-nut-wireframe.png) | ![Spur Gear Watertight Chamfer](https://raw.githubusercontent.com/wiki/larsbrockmann/chamfer-that-mesh/images/spur-gear-chamfered.png) | ![Metabo Base Chamfered Counterbores](https://raw.githubusercontent.com/wiki/larsbrockmann/chamfer-that-mesh/images/metabo-base-chamfered-closeup.png) |
+| *Head-to-tail closed hex perimeter + bore loops* | *Clean watertight bevels across 12 gear teeth* | *`1.0 mm` chamfer (`11,976` tris, `0` manifold issues)* |
 
 > [!TIP]
-> To try chamfering intricate teeth, load the **Tooth Gear**, set **Angle Threshold** to `29°` or `30°`, keep **Convex Edges Only** checked, click **Preview** to verify the top/bottom rim ribbons, and click **Apply Chamfer**.
+> On **Metabo Base (Complex 3MF)**, applying a `1.0 mm` **Chamfer** runs via the **Manifold-3D WebAssembly** kernel and cleanly bevels all curved outer contours and counterbored mounting holes while leaving a strictly watertight `11,976`-triangle solid with `0` spurious bridges across rear bosses.
